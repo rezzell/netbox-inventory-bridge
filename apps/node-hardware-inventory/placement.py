@@ -1,9 +1,10 @@
 """Opt-in, allowlisted Node metadata to native NetBox placement references."""
 from runtime import APIError, InventoryError, owner_check
+from catalogue import Catalogue, is_reference, validate_catalogue
 
 ENDPOINTS = {'region': 'dcim/regions', 'site': 'dcim/sites', 'location': 'dcim/locations',
              'rack': 'dcim/racks', 'cluster': 'virtualization/clusters'}
-DEFAULTS = {'enabled': False, 'dry_run': True, 'fields': {}}
+DEFAULTS = {'enabled': False, 'dry_run': True, 'fields': {}, 'catalogue': {'enabled': False, 'resources': {}}}
 
 
 def validate_placement(value, mappings):
@@ -12,6 +13,7 @@ def validate_placement(value, mappings):
     settings = {**DEFAULTS, **value}
     if any(type(settings[key]) is not bool for key in ('enabled', 'dry_run')):
         raise InventoryError('invalid placement mode')
+    settings['catalogue'] = validate_catalogue(settings['catalogue'])
     fields = settings['fields']
     if not isinstance(fields, dict) or set(fields) - set(ENDPOINTS):
         raise InventoryError('invalid placement field')
@@ -27,13 +29,22 @@ def validate_placement(value, mappings):
             if (not isinstance(label, dict) or set(label) != {'key', 'values'} or
                     not isinstance(label['key'], str) or not label['key'].strip() or
                     not isinstance(label['values'], dict) or
-                    any(not isinstance(k, str) or type(v) is not int or v <= 0 for k, v in label['values'].items())):
+                    any(not isinstance(k, str) or not is_reference(v) for k, v in label['values'].items())):
                 raise InventoryError('invalid placement label translation')
     for mapping in mappings.values():
         overrides = mapping.get('placement', {})
         if (not isinstance(overrides, dict) or set(overrides) - set(ENDPOINTS) or
-                any(type(v) is not int or v <= 0 for v in overrides.values())):
+                any(not is_reference(v) for v in overrides.values())):
             raise InventoryError('invalid placement override')
+    for field, rule in fields.items():
+        for label in rule.get('labels', []):
+            for ref in label['values'].values():
+                if settings['enabled'] and isinstance(ref, dict) and ref['catalogue'] not in settings['catalogue']['resources'].get(field, {}).get('objects', {}):
+                    raise InventoryError('unknown catalogue selection')
+    for mapping in mappings.values():
+        for field, ref in mapping.get('placement', {}).items():
+            if settings['enabled'] and isinstance(ref, dict) and ref['catalogue'] not in settings['catalogue']['resources'].get(field, {}).get('objects', {}):
+                raise InventoryError('unknown catalogue selection')
     return settings
 
 
@@ -69,7 +80,7 @@ def select(node, mapping, settings):
                 issues.append({'field': field, 'reason': 'unmapped_label', 'source': key})
             else:
                 candidates.append((translated, 'label:' + key))
-        if len({value for value, _ in candidates}) > 1:
+        if len({repr(value) for value, _ in candidates}) > 1:
             issues.append({'field': field, 'reason': 'conflicting_sources'})
         elif candidates:
             desired[field] = candidates[0][0]
@@ -77,9 +88,25 @@ def select(node, mapping, settings):
     return desired, sources, issues
 
 
-def plan(node, mapping, settings, device, client):
+def plan(node, mapping, settings, device, client, catalogue=None):
     desired, sources, issues = select(node, mapping, settings)
     objects = {}
+    if catalogue and not catalogue.settings.get('enabled') and any(isinstance(ref, dict) for ref in desired.values()):
+        return {'desired': desired, 'sources': sources, 'changes': {},
+                'issues': issues + [{'field': 'catalogue', 'reason': 'catalogue_disabled'}], 'status': 'blocked'}
+    if catalogue:
+        desired = {field: catalogue.resolve(field, ref) for field, ref in desired.items()}
+        original_client = client
+        class GraphClient:
+            def get(self, path):
+                for kind, endpoint in ENDPOINTS.items():
+                    prefix = 'api/' + endpoint + '/'
+                    if path.startswith(prefix):
+                        raw = path[len(prefix):].rstrip('/')
+                        identity = int(raw) if raw.isdigit() else raw
+                        return catalogue.get(kind, identity)
+                return original_client.get(path)
+        client = GraphClient()
     for field, identity in desired.items():
         try:
             obj = client.get('api/%s/%s/' % (ENDPOINTS[field], identity))
@@ -116,6 +143,50 @@ def plan(node, mapping, settings, device, client):
             site = client.get('api/dcim/sites/%s/' % effective['site'])
         if not site or reference_id(site.get('region')) != desired['region']:
             issues.append({'field': 'region', 'reason': 'site_region_mismatch'})
+    # Validate all Location ancestry, including selected parents and retained references.
+    for field in ('location', 'rack'):
+        if field in objects:
+            current = objects[field] if field == 'location' else None
+            identity = reference_id(objects[field].get('location')) if field == 'rack' else objects[field]['id']
+            seen = set()
+            while identity:
+                if identity in seen:
+                    issues.append({'field': field, 'reason': 'location_cycle'})
+                    break
+                seen.add(identity)
+                current = client.get('api/dcim/locations/%s/' % identity)
+                if reference_id(current.get('site')) != effective['site']:
+                    issues.append({'field': field, 'reason': 'ancestor_site_mismatch'})
+                identity = reference_id(current.get('parent'))
+    if effective['cluster']:
+        cluster = objects.get('cluster') or client.get('api/virtualization/clusters/%s/' % effective['cluster'])
+        scope_type, scope_id = cluster.get('scope_type'), cluster.get('scope_id')
+        if scope_type == 'dcim.site' and scope_id != effective['site']:
+            issues.append({'field': 'cluster', 'reason': 'scope_mismatch'})
+        elif scope_type == 'dcim.location':
+            identity, seen = effective['location'], set()
+            while identity and identity != scope_id and identity not in seen:
+                seen.add(identity)
+                identity = reference_id(client.get('api/dcim/locations/%s/' % identity).get('parent'))
+            if identity != scope_id:
+                issues.append({'field': 'cluster', 'reason': 'scope_mismatch'})
+        elif scope_type not in (None, 'dcim.site', 'dcim.location'):
+            issues.append({'field': 'cluster', 'reason': 'unsupported_scope'})
+    if catalogue:
+        for (kind, identity), obj in list(catalogue.objects.items()):
+            if kind == 'region':
+                seen = set()
+                while identity:
+                    if identity in seen:
+                        issues.append({'field': 'region', 'reason': 'region_cycle'})
+                        break
+                    seen.add(identity)
+                    identity = reference_id(catalogue.get('region', identity).get('parent'))
+        for (kind, identity), obj in list(catalogue.objects.items()):
+            if kind == 'location' and reference_id(obj.get('parent')):
+                parent = catalogue.get('location', reference_id(obj['parent']))
+                if reference_id(parent.get('site')) != reference_id(obj.get('site')):
+                    issues.append({'field': 'location', 'reason': 'parent_site_mismatch'})
     changes = {field: {'from': reference_id(device.get(field)), 'to': identity}
                for field, identity in desired.items()
                if field != 'region' and reference_id(device.get(field)) != identity}
@@ -147,7 +218,27 @@ def reconcile_placement(node, mapping, config, name, client, device):
         if not dry_run:
             device, headers = client.request('GET', path)
             validate(device)
-        result = plan(node, mapping, settings, device, client)
+        catalogue = Catalogue(settings.get('catalogue', {'enabled': False, 'resources': {}}), config['cluster_id'], client)
+        result = plan(node, mapping, settings, device, client, catalogue)
+        result['catalogue'] = {'proposed': catalogue.proposals(), 'created': []}
+        if not dry_run and not result['issues'] and catalogue.missing:
+            if not headers.get('ETag'):
+                raise InventoryError('NetBox ETag required before catalogue creation')
+            try:
+                catalogue.create()
+            except InventoryError:
+                result['status'] = 'blocked'
+                result['issues'].append({'field': 'catalogue', 'reason': 'create_or_recovery_failed'})
+                result['catalogue']['created'] = catalogue.created
+                return result
+            device, headers = client.request('GET', path)
+            validate(device)
+            refreshed = Catalogue(settings['catalogue'], config['cluster_id'], client)
+            result = plan(node, mapping, settings, device, client, refreshed)
+            result['catalogue'] = {'proposed': refreshed.proposals(), 'created': catalogue.created}
+            if refreshed.missing:
+                result['issues'].append({'field': 'catalogue', 'reason': 'refresh_incomplete'})
+                result['status'] = 'blocked'
         result['dry_run'] = dry_run
         if dry_run or result['issues'] or not result['changes']:
             return result

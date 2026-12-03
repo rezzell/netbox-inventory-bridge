@@ -16,7 +16,7 @@ agent:
   dryRun: true
   image:
     repository: ghcr.io/rezzell/netbox-inventory-bridge-agent
-    tag: "0.2.0"
+    tag: "0.3.0"
     digest: ""
     pullPolicy: IfNotPresent
   credentials:
@@ -44,11 +44,14 @@ companion:
     enabled: false
     dryRun: true
     fields: {}
+    catalogue:
+      enabled: false
+      resources: {}
   enabled: true
   dryRun: true
   image:
     repository: ghcr.io/rezzell/netbox-inventory-bridge-companion
-    tag: "0.2.0"
+    tag: "0.3.0"
     digest: ""
     pullPolicy: IfNotPresent
   credentials:

@@ -243,7 +243,7 @@ class PlacementTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile(mode='w+') as stream:
             json.dump({'cluster_id': 'test'}, stream)
             stream.flush()
-            self.assertEqual(load_config(stream.name)['placement'], {'enabled': False, 'dry_run': True, 'fields': {}})
+            self.assertEqual(load_config(stream.name)['placement'], {'enabled': False, 'dry_run': True, 'fields': {}, 'catalogue': {'enabled': False, 'resources': {}}})
 
 
 if __name__ == '__main__':

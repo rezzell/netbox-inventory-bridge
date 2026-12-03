@@ -44,24 +44,19 @@
             "additionalProperties": false,
             "properties": {
               "region": {
-                "type": "integer",
-                "minimum": 1
+                "$ref": "#/definitions/placementReference"
               },
               "site": {
-                "type": "integer",
-                "minimum": 1
+                "$ref": "#/definitions/placementReference"
               },
               "location": {
-                "type": "integer",
-                "minimum": 1
+                "$ref": "#/definitions/placementReference"
               },
               "rack": {
-                "type": "integer",
-                "minimum": 1
+                "$ref": "#/definitions/placementReference"
               },
               "cluster": {
-                "type": "integer",
-                "minimum": 1
+                "$ref": "#/definitions/placementReference"
               }
             }
           }
@@ -311,6 +306,296 @@
                   "$ref": "#/definitions/placementRule"
                 }
               }
+            },
+            "catalogue": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "region": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "create": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "object",
+                          "propertyNames": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "slug"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "slug": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "^[-a-zA-Z0-9_]+$"
+                              },
+                              "parent": {
+                                "$ref": "#/definitions/placementReference"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "site": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "create": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "object",
+                          "propertyNames": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "slug"
+                            ],
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "active",
+                                  "decommissioning",
+                                  "planned",
+                                  "retired",
+                                  "staging"
+                                ]
+                              },
+                              "region": {
+                                "$ref": "#/definitions/placementReference"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "slug": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "^[-a-zA-Z0-9_]+$"
+                              },
+                              "facility": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "location": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "create": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "object",
+                          "propertyNames": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "slug",
+                              "site"
+                            ],
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "active",
+                                  "decommissioning",
+                                  "planned",
+                                  "retired",
+                                  "staging"
+                                ]
+                              },
+                              "parent": {
+                                "$ref": "#/definitions/placementReference"
+                              },
+                              "site": {
+                                "$ref": "#/definitions/placementReference"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "slug": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "^[-a-zA-Z0-9_]+$"
+                              },
+                              "facility": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "rack": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "create": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "object",
+                          "propertyNames": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "site",
+                              "location"
+                            ],
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "active",
+                                  "available",
+                                  "deprecated",
+                                  "planned",
+                                  "reserved"
+                                ]
+                              },
+                              "width": {
+                                "enum": [
+                                  10,
+                                  19,
+                                  21,
+                                  23
+                                ]
+                              },
+                              "location": {
+                                "$ref": "#/definitions/placementReference"
+                              },
+                              "site": {
+                                "$ref": "#/definitions/placementReference"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "u_height": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "cluster": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "create": {
+                          "type": "boolean"
+                        },
+                        "objects": {
+                          "type": "object",
+                          "propertyNames": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "type",
+                              "group"
+                            ],
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "active",
+                                  "decommissioning",
+                                  "offline",
+                                  "planned",
+                                  "staging"
+                                ]
+                              },
+                              "type": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "group": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "scope": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "type",
+                                  "reference"
+                                ],
+                                "properties": {
+                                  "type": {
+                                    "enum": [
+                                      "dcim.site",
+                                      "dcim.location"
+                                    ]
+                                  },
+                                  "reference": {
+                                    "$ref": "#/definitions/placementReference"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -374,14 +659,34 @@
               "values": {
                 "type": "object",
                 "additionalProperties": {
-                  "type": "integer",
-                  "minimum": 1
+                  "$ref": "#/definitions/placementReference"
                 }
               }
             }
           }
         }
       }
+    },
+    "placementReference": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "catalogue"
+          ],
+          "properties": {
+            "catalogue": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+            }
+          }
+        }
+      ]
     }
   }
 }

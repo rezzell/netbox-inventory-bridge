@@ -1,0 +1,80 @@
+{
+  "cluster_id": "example-cluster",
+  "dry_run": true,
+  "device_mappings": {
+    "node-a": {
+      "device_id": 42,
+      "placement": {
+        "region": {
+          "catalogue": "west"
+        },
+        "site": {
+          "catalogue": "a"
+        },
+        "location": {
+          "catalogue": "room"
+        },
+        "rack": {
+          "catalogue": "rack"
+        }
+      }
+    }
+  },
+  "placement": {
+    "enabled": true,
+    "dry_run": true,
+    "fields": {},
+    "catalogue": {
+      "enabled": true,
+      "resources": {
+        "region": {
+          "create": true,
+          "objects": {
+            "west": {
+              "name": "West",
+              "slug": "west"
+            }
+          }
+        },
+        "site": {
+          "create": true,
+          "objects": {
+            "a": {
+              "name": "A",
+              "slug": "a",
+              "region": {
+                "catalogue": "west"
+              }
+            }
+          }
+        },
+        "location": {
+          "create": true,
+          "objects": {
+            "room": {
+              "name": "Room",
+              "slug": "room",
+              "site": {
+                "catalogue": "a"
+              }
+            }
+          }
+        },
+        "rack": {
+          "create": true,
+          "objects": {
+            "rack": {
+              "name": "Rack",
+              "site": {
+                "catalogue": "a"
+              },
+              "location": {
+                "catalogue": "room"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

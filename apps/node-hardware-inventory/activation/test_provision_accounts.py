@@ -27,6 +27,19 @@ class ActivationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_config({**config, 'placement_read_ids': scope})
 
+    def test_catalogue_grants_are_explicit_and_never_change_or_delete(self):
+        cfg = {'cluster_id': 'test', 'device_ids': [1], 'placement_catalogue_create': ['region', 'site']}
+        validate_config(cfg)
+        specs = permission_specs([1], False, None, cfg['placement_catalogue_create'], 'test')
+        self.assertEqual(len(specs), 5)
+        for name, models, actions, constraints in specs[1:]:
+            self.assertNotIn('change', actions)
+            self.assertNotIn('delete', actions)
+            if actions == ['add']: self.assertTrue(constraints['description__startswith'].startswith('node-inventory:placement:v1:'))
+        self.assertEqual(permission_specs([1], True, None, ['site'], 'test'), permission_specs([1], True))
+        for invalid in [['type'], ['site', 'site'], 'site']:
+            with self.assertRaises(ValueError): validate_config({**cfg, 'placement_catalogue_create': invalid})
+
     def test_bare_v2_only(self):
         credential = 'nbt_' + 'a' * 12 + '.' + 'B' * 40
         self.assertEqual(parse_token(credential + '\n'), ('a' * 12, 'B' * 40))

@@ -1,19 +1,20 @@
 """Run with NetBox's Django shell. Credentials are read only from projected files."""
 import json
+import hashlib
 import os
 import re
 from datetime import timedelta
 from pathlib import Path
 
 PLACEMENT_MODELS = {'region': 'region', 'site': 'site', 'location': 'location', 'rack': 'rack',
-                    'cluster': 'virtualization.cluster'}
+                    'cluster': 'virtualization.cluster', 'type': 'virtualization.clustertype', 'group': 'virtualization.clustergroup'}
 
 ACCOUNTS = ('netbox-hardware-agent', 'netbox-lifecycle-companion')
 MARKER = 'Managed by node-hardware-inventory activation'
 
 
 def validate_config(config):
-    if not {'cluster_id', 'device_ids'} <= set(config) or set(config) - {'cluster_id', 'device_ids', 'placement_read_ids'}:
+    if not {'cluster_id', 'device_ids'} <= set(config) or set(config) - {'cluster_id', 'device_ids', 'placement_read_ids', 'placement_catalogue_create'}:
         raise ValueError('config requires cluster_id, device_ids and optional placement_read_ids')
     if not isinstance(config['cluster_id'], str) or not config['cluster_id'].strip():
         raise ValueError('cluster_id must be a nonempty ownership string')
@@ -29,6 +30,9 @@ def validate_config(config):
         if (not isinstance(ids, list) or not ids or
                 any(type(i) is not int or i <= 0 for i in ids) or len(ids) != len(set(ids))):
             raise ValueError('placement read scope requires unique positive IDs')
+    create = config.get('placement_catalogue_create', [])
+    if (not isinstance(create, list) or any(kind not in ('region', 'site', 'location', 'rack', 'cluster') for kind in create) or len(create) != len(set(create))):
+        raise ValueError('invalid placement catalogue create resources')
     return config
 
 
@@ -53,7 +57,7 @@ def overlap_expiry(expires, now):
     return expires if expires is not None else now + timedelta(hours=1)
 
 
-def permission_specs(device_ids, hardware, placement_read_ids=None):
+def permission_specs(device_ids, hardware, placement_read_ids=None, placement_catalogue_create=None, cluster_id=None):
     specs = [('devices', ['device'], ['view', 'change'], {'id__in': device_ids})]
     if hardware:
         specs += [
@@ -68,6 +72,10 @@ def permission_specs(device_ids, hardware, placement_read_ids=None):
     if not hardware:
         for field, ids in (placement_read_ids or {}).items():
             specs.append(('placement-read-' + field, [PLACEMENT_MODELS[field]], ['view'], {'id__in': ids}))
+        for kind in placement_catalogue_create or []:
+            prefix = 'node-inventory:placement:v1:' + hashlib.sha256(cluster_id.encode()).hexdigest() + ':' + kind + ':'
+            specs.append(('placement-catalogue-view-' + kind, [PLACEMENT_MODELS[kind]], ['view'], None))
+            specs.append(('placement-catalogue-add-' + kind, [PLACEMENT_MODELS[kind]], ['add'], {'description__startswith': prefix}))
     return specs
 
 
@@ -111,7 +119,7 @@ def run(config, credentials, apply=False):
             key, secret = parsed[name]
             existing = Token.objects.filter(key=key).first()
             validate_token_owner(existing, user.pk if user else None, secret)
-            specs = permission_specs(config['device_ids'], name == ACCOUNTS[0], config.get('placement_read_ids'))
+            specs = permission_specs(config['device_ids'], name == ACCOUNTS[0], config.get('placement_read_ids'), config.get('placement_catalogue_create'), config['cluster_id'])
             permissions = []
             for suffix, models, actions, constraints in specs:
                 content_types = [ContentType.objects.get(app_label=model.split('.')[0] if '.' in model else 'dcim',

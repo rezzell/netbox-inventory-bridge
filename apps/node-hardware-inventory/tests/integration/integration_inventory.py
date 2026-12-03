@@ -12,7 +12,12 @@ from rest_framework.test import APIClient
 from agent import reconcile as hardware_reconcile
 from companion import reconcile as lifecycle_reconcile
 from provision_accounts import permission_specs
-from runtime import APIError, update_field
+from runtime import APIError, InventoryError, update_field
+from catalogue import Catalogue, validate_catalogue
+from placement import reconcile_placement, validate_placement
+from test_catalogue import settings as catalogue_settings, MAPPING
+from dcim.models import Region, Location, Rack
+from virtualization.models import Cluster, ClusterGroup, ClusterType
 from test_runtime import config, snapshot, node, NOW
 
 
@@ -120,6 +125,106 @@ class InventoryIntegration(TransactionTestCase):
         result = lifecycle_reconcile({'node-a': node()}, settings, self.lifecycle, NOW)
         self.assertEqual(result[0]['placement']['status'], 'applied')
         self.device.refresh_from_db(); self.assertEqual(self.device.site_id, self.other_site.pk)
+
+    def catalogue_account(self, resources, references=None):
+        user = get_user_model().objects.create_user(username='catalogue-user')
+        for suffix, models, actions, constraints in permission_specs([self.device.pk], False, references, resources, 'test-cluster'):
+            permission = ObjectPermission.objects.create(name='catalogue-' + suffix, actions=actions, constraints=constraints)
+            permission.users.add(user)
+            permission.object_types.set([ContentType.objects.get(app_label=m.split('.')[0] if '.' in m else 'dcim', model=m.split('.')[-1]) for m in models])
+        return Adapter(user)
+
+    def test_catalogue_native_hierarchy_replay_and_permissions(self):
+        group = ClusterGroup.objects.create(name='Fixture group', slug='fixture-group')
+        ctype = ClusterType.objects.create(name='Fixture type', slug='fixture-type')
+        client = self.catalogue_account(['region', 'site', 'location', 'rack', 'cluster'], {'type': [ctype.pk], 'group': [group.pk]})
+        value = catalogue_settings()
+        value['catalogue']['resources']['cluster'] = {'create': True, 'objects': {'compute': {'name': 'Compute', 'type': ctype.pk, 'group': group.pk, 'scope': {'type': 'dcim.site', 'reference': {'catalogue': 'a'}}}}}
+        mapping = copy.deepcopy(MAPPING)
+        mapping['device_id'] = self.device.pk
+        mapping['placement']['cluster'] = {'catalogue': 'compute'}
+        config = {'cluster_id': 'test-cluster', 'dry_run': False, 'placement': validate_placement(value, {'node-a': mapping})}
+        # No lifecycle ownership exists yet, as permitted by the existing identity contract.
+        original_compatible = Catalogue.compatible
+        def checked_compatible(obj, payload):
+            compatible = original_compatible(obj, payload)
+            if not compatible:
+                print('Synthetic catalogue mismatch:', {key: (value, obj.get(key)) for key, value in payload.items()}, flush=True)
+            return compatible
+        Catalogue.compatible = staticmethod(checked_compatible)
+        self.addCleanup(lambda: setattr(Catalogue, 'compatible', staticmethod(original_compatible)))
+        result = reconcile_placement(node(), mapping, config, 'node-a', client, client.get(self.path))
+        self.assertEqual(result['status'], 'applied')
+        self.assertEqual(len(result['catalogue']['created']), 5)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.rack.location.site_id, self.device.site_id)
+        cluster = Cluster.objects.get()
+        self.assertEqual(cluster.scope_id, self.device.site_id)
+        self.assertEqual(cluster.scope_type.model, 'site')
+        before = len([w for w in client.writes if w[0] == 'POST'])
+        self.assertEqual(reconcile_placement(node(), mapping, config, 'node-a', client, client.get(self.path))['status'], 'unchanged')
+        self.assertEqual(before, len([w for w in client.writes if w[0] == 'POST']))
+        for model, endpoint in [(Region, 'dcim/regions'), (Site, 'dcim/sites'), (Location, 'dcim/locations'), (Rack, 'dcim/racks'), (Cluster, 'virtualization/clusters')]:
+            obj = model.objects.filter(description__startswith='node-inventory:placement:').first()
+            self.assertIsNotNone(obj)
+            with self.assertRaises(APIError): client.request('PATCH', 'api/%s/%s/' % (endpoint, obj.pk), {'name': 'forbidden'})
+            with self.assertRaises(APIError): client.request('DELETE', 'api/%s/%s/' % (endpoint, obj.pk))
+        # A duplicate serializer POST is rejected by real native identity validation;
+        # resolver recovers through one exact owned lookup, never a second POST.
+        cat = Catalogue(config['placement']['catalogue'], 'test-cluster', client)
+        cat.resolve('cluster', {'catalogue': 'compute'})
+        payload = cat.entries['cluster', 'compute']['payload']
+        with self.assertRaises(APIError) as caught: client.request('POST', 'api/virtualization/clusters/', payload)
+        self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(cat.lookup('cluster', payload)['id'], cluster.pk)
+
+    def test_catalogue_real_uniqueness_recovery_for_located_rack_and_grouped_cluster(self):
+        group = ClusterGroup.objects.create(name='Race group', slug='race-group')
+        ctype = ClusterType.objects.create(name='Race type', slug='race-type')
+        room = Location.objects.create(name='Race room', slug='race-room', site=self.site)
+        client = self.catalogue_account(['rack', 'cluster'], {'site': [self.site.pk], 'location': [room.pk], 'type': [ctype.pk], 'group': [group.pk]})
+        value = validate_catalogue({'enabled': True, 'resources': {
+            'rack': {'create': True, 'objects': {'r': {'name': 'Race rack', 'site': self.site.pk, 'location': room.pk}}},
+            'cluster': {'create': True, 'objects': {'c': {'name': 'Race cluster', 'type': ctype.pk, 'group': group.pk, 'scope': {'type': 'dcim.site', 'reference': self.site.pk}}}}
+        }})
+        cat = Catalogue(value, 'test-cluster', client)
+        cat.resolve('rack', {'catalogue': 'r'})
+        cat.resolve('cluster', {'catalogue': 'c'})
+        original, attempts = client.request, []
+        def competing_create(method, path, payload=None, headers=None):
+            if method == 'POST':
+                attempts.append(path)
+                original(method, path, payload, headers)  # Another writer wins first.
+            return original(method, path, payload, headers)  # Actual serializer returns 400.
+        client.request = competing_create
+        resolved = cat.create()
+        self.assertEqual(len(resolved), 2)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(Rack.objects.count(), 1)
+        self.assertEqual(Cluster.objects.count(), 1)
+        self.assertEqual(Rack.objects.get().location_id, room.pk)
+        self.assertEqual(Cluster.objects.get().group_id, group.pk)
+        self.assertEqual(Cluster.objects.get().scope_id, self.site.pk)
+
+    def test_catalogue_real_curated_collision_and_lost_create_response(self):
+        client = self.catalogue_account(['region'])
+        value = catalogue_settings()['catalogue']
+        Region.objects.create(name='West', slug='west', description='curated')
+        cat = Catalogue(value, 'test-cluster', client)
+        with self.assertRaises(InventoryError): cat.resolve('region', {'catalogue': 'west'})
+        self.assertEqual(client.writes, [])
+        Region.objects.all().delete()
+        cat = Catalogue(value, 'test-cluster', client)
+        cat.resolve('region', {'catalogue': 'west'})
+        original = client.request
+        def lost(method, *args, **kwargs):
+            result = original(method, *args, **kwargs)
+            if method == 'POST': raise APIError(0)
+            return result
+        client.request = lost
+        cat.create()
+        self.assertEqual(Region.objects.count(), 1)
+        self.assertEqual(len(client.writes), 1)
 
     def test_global_mac_lookup_preserves_curated_foreign_assignment(self):
         interface = Interface.objects.create(device=self.outside, name='curated-port', type='other')

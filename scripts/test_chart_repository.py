@@ -2,6 +2,7 @@
 from pathlib import Path
 import gzip
 import io
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ class ChartRepositoryTests(unittest.TestCase):
             chart = root / 'charts/netbox-node-inventory'
             shutil.copytree(CHART, chart)
             metadata = chart / 'Chart.yaml'
-            metadata.write_text(metadata.read_text().replace('version: 0.2.1', 'version: 0.2.0'))
+            metadata.write_text(re.sub(r'(?m)^version: .*$', 'version: 0.2.0', metadata.read_text()))
             def run(*args, success=True):
                 result = subprocess.run(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(result.returncode == 0, success, result.stderr.decode())

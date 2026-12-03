@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
+import sys
+import tempfile
 
 CHART = Path(__file__).resolve().parents[1]
 
@@ -202,7 +204,7 @@ class ChartTests(unittest.TestCase):
         agent = json.loads(one(defaults, 'ConfigMap', 'agent')['data']['config.json'])
         companion = json.loads(one(defaults, 'ConfigMap', 'companion')['data']['config.json'])
         self.assertNotIn('placement', agent)
-        self.assertEqual(companion['placement'], {'enabled': False, 'dry_run': True, 'fields': {}})
+        self.assertEqual(companion['placement'], {'enabled': False, 'dry_run': True, 'fields': {}, 'catalogue': {'enabled': False, 'resources': {}}})
         self.assertIn('placement requires', render('companion.placement.enabled=true', valid=False))
         docs = render('companion.placement.enabled=true', 'companion.credentials.existingSecret=token',
                       'deviceMappings.node.device_id=42', 'deviceMappings.node.placement.site=1',
@@ -218,6 +220,27 @@ class ChartTests(unittest.TestCase):
         for setting in ['companion.placement.fields.serial.annotation=x',
                         'companion.placement.dryRun=bad', 'deviceMappings.node.placement.rack=0',
                         'companion.placement.fields.site.labels[0].values.a=0']:
+            render(setting, valid=False)
+
+    def test_catalogue_strict_schema_and_both_runtime_configs(self):
+        docs = render('companion.placement.enabled=true', 'companion.credentials.existingSecret=token',
+                      'deviceMappings.node.device_id=42', 'deviceMappings.node.placement.site.catalogue=a',
+                      'companion.placement.catalogue.enabled=true',
+                      'companion.placement.catalogue.resources.site.create=true',
+                      'companion.placement.catalogue.resources.site.objects.a.name=Site A',
+                      'companion.placement.catalogue.resources.site.objects.a.slug=site-a')
+        sys.path.insert(0, str(CHART.parents[1] / 'apps/node-hardware-inventory'))
+        from runtime import load_config
+        for component in ('agent', 'companion'):
+            with tempfile.NamedTemporaryFile(mode='w+') as stream:
+                stream.write(one(docs, 'ConfigMap', component)['data']['config.json']); stream.flush()
+                config = load_config(stream.name)
+                self.assertEqual(config['device_mappings']['node']['placement']['site'], {'catalogue': 'a'})
+        for setting in ['companion.placement.catalogue.resources.device.create=true',
+                        'companion.placement.catalogue.resources.site.objects.a.description=forbidden',
+                        'companion.placement.catalogue.enabled=bad',
+                        'companion.placement.catalogue.resources.rack.objects.bad.name=No location',
+                        'companion.placement.catalogue.resources.cluster.objects.bad.name=No group']:
             render(setting, valid=False)
 
     def test_names_and_config_rollout(self):

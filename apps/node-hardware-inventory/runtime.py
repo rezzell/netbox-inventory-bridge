@@ -64,7 +64,7 @@ class HTTPSClient:
                     raise InventoryError('invalid token file')
                 scheme = 'Bearer' if self.bearer or token.startswith('nbt_') else 'Token'
                 request_headers = {'Authorization': scheme + ' ' + token, 'Accept': 'application/json',
-                                   'User-Agent': 'netbox-node-inventory/0.2.0'}
+                                   'User-Agent': 'netbox-node-inventory/0.3.0'}
                 if payload is not None:
                     request_headers['Content-Type'] = 'application/json'
                 request_headers.update(headers or {})
@@ -108,10 +108,19 @@ class HTTPSClient:
         return rows
 
 
+def unique_config_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise InventoryError('duplicate configuration key')
+        result[key] = value
+    return result
+
+
 def load_config(path):
     try:
         with open(path, encoding='utf-8') as stream:
-            config = json.load(stream)
+            config = json.load(stream, object_pairs_hook=unique_config_keys)
     except (OSError, ValueError):
         raise InventoryError('unable to read configuration') from None
     if not isinstance(config, dict) or not isinstance(config.get('cluster_id'), str) or not config['cluster_id'].strip():

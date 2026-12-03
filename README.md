@@ -1,6 +1,6 @@
 # NetBox Inventory Bridge
 
-An opt-in hardware agent and Kubernetes lifecycle companion for an existing HTTPS NetBox. Both use Python's standard library and default to dry-run. The companion also supports independently enabled placement reconciliation against existing catalogue objects.
+An opt-in hardware agent and Kubernetes lifecycle companion for an existing HTTPS NetBox. Both use Python's standard library and default to dry-run. The companion also supports independently enabled placement reconciliation with optional placement catalogue creation (disabled by default).
 
 - [Runtime configuration, ownership and limitations](apps/node-hardware-inventory/README.md)
 - [Helm chart and deployment controls](charts/netbox-node-inventory/README.md)
@@ -27,7 +27,7 @@ This repository retains the portable implementation, current placement code and 
 
 The inherited [Apache 2.0 license](LICENSE) is preserved. Portable extraction changed endpoint/image defaults and test examples to fictional identities, removed installation evidence from documentation, and added standalone repository/bootstrap guidance. In `config.example.json`, the endpoint was changed to `https://netbox.example.com`; the runtime and mapper use the same generic default. Ownership markers and bootstrap account names retain their existing values for compatibility.
 
-Placement catalogue creation, centralized writes, batching and asynchronous transport are future capabilities. No broker dependency is required. Local unit checks alone do not establish live NetBox compatibility, container builds or cluster admission; see the isolated verification and its limits below.
+Placement catalogue creation is independently opt-in. Centralized writes, batching and asynchronous transport remain future capabilities. No broker dependency is required. Local unit checks alone do not establish live NetBox compatibility, container builds or cluster admission; see the isolated verification and its limits below.
 
 ## Disposable integration verification
 

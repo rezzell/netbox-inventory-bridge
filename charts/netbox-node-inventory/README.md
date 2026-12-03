@@ -70,7 +70,7 @@ The separate [activation bootstrap](../../apps/node-hardware-inventory/activatio
 
 ## Images and local source override
 
-Each component has independent `image.repository`, `image.tag`, `image.digest` and `image.pullPolicy`. Defaults are `ghcr.io/rezzell/netbox-inventory-bridge-agent:0.2.0` and `ghcr.io/rezzell/netbox-inventory-bridge-companion:0.2.0`; the publishing workflow builds and smoke-tests both Linux AMD64 images before releasing the chart. Override with images built from the application sources for a local deployment. A nonempty SHA-256 digest takes precedence over the tag. Top-level `imagePullSecrets` accepts a list of `{name: existing-pull-secret}` references.
+Each component has independent `image.repository`, `image.tag`, `image.digest` and `image.pullPolicy`. Defaults are `ghcr.io/rezzell/netbox-inventory-bridge-agent:0.3.0` and `ghcr.io/rezzell/netbox-inventory-bridge-companion:0.3.0`; the publishing workflow builds and smoke-tests both Linux AMD64 images before releasing the chart. Override with images built from the application sources for a local deployment. A nonempty SHA-256 digest takes precedence over the tag. Top-level `imagePullSecrets` accepts a list of `{name: existing-pull-secret}` references.
 
 The default repositories contain the published agent and companion images. Override them for custom builds; the NetBox endpoint remains installation-specific.
 
@@ -109,3 +109,6 @@ helm template node-inventory ./charts/netbox-node-inventory \
 ```
 
 Structural tests require Helm, Python 3 and system Ruby's YAML/JSON libraries; no packages are installed. They cover all enablement/OpenShift combinations, confinement, RBAC scope, image and Secret independence, config rollouts, naming and invalid configurations. Template tests do not establish admission, runtime mount state or NetBox correctness; validate these on the target cluster in dry run before enabling writes.
+
+
+Optional catalogue creation uses `companion.placement.catalogue.enabled` (default false), with per-resource `create` switches and administrator-defined `objects`. See the [application configuration example](../../apps/node-hardware-inventory/placement-catalogue.example.json) and [permission requirements](../../apps/node-hardware-inventory/activation/README.md). Static label translations and per-node overrides accept `{catalogue: key}` alongside existing positive IDs; annotations remain numeric only. Runtime validates missing dependencies and cycles after Helm rendering.
