@@ -70,9 +70,9 @@ The separate [activation bootstrap](../../apps/node-hardware-inventory/activatio
 
 ## Images and local source override
 
-Each component has independent `image.repository`, `image.tag`, `image.digest` and `image.pullPolicy`. Defaults are `registry.example.com/netbox-hardware-agent:0.2.0` and `registry.example.com/netbox-kubernetes-companion:0.2.0`; publishing these images is a separate release step. Override with images built from the application sources for a local deployment. A nonempty SHA-256 digest takes precedence over the tag. Top-level `imagePullSecrets` accepts a list of `{name: existing-pull-secret}` references.
+Each component has independent `image.repository`, `image.tag`, `image.digest` and `image.pullPolicy`. Defaults are `ghcr.io/rezzell/netbox-inventory-bridge-agent:0.2.0` and `ghcr.io/rezzell/netbox-inventory-bridge-companion:0.2.0`; the publishing workflow builds and smoke-tests both Linux AMD64 images before releasing the chart. Override with images built from the application sources for a local deployment. A nonempty SHA-256 digest takes precedence over the tag. Top-level `imagePullSecrets` accepts a list of `{name: existing-pull-secret}` references.
 
-The default image repositories are placeholders. Build images from these sources and override both repositories before installation; no published image is assumed.
+The default repositories contain the published agent and companion images. Override them for custom builds; the NetBox endpoint remains installation-specific.
 
 The chart runs `python3 /opt/inventory/agent.py --config /etc/inventory/config.json` and the analogous `companion.py` command. Regular images must contain the application Python files under `/opt/inventory`. The chart does not duplicate application source.
 

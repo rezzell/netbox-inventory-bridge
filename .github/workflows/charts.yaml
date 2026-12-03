@@ -32,9 +32,44 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: python3 apps/node-hardware-inventory/tests/integration/run.py
-  publish:
+  images:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [validate, integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        component: [agent, companion]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Build, smoke test and publish versioned image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          version=$(sed -n 's/^appVersion: "\(.*\)"/\1/p' charts/netbox-node-inventory/Chart.yaml)
+          test -n "$version"
+          image="ghcr.io/${GITHUB_REPOSITORY}-${COMPONENT}:${version}"
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            docker pull "$image"
+          else
+            docker build --platform linux/amd64 \
+              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --label "org.opencontainers.image.licenses=Apache-2.0" \
+              -f "apps/node-hardware-inventory/Containerfile.${COMPONENT}" \
+              -t "$image" apps/node-hardware-inventory
+          fi
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$image" --help
+          docker push "$image"
+          docker logout ghcr.io
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [validate, integration, images]
     runs-on: ubuntu-latest
     permissions:
       contents: read

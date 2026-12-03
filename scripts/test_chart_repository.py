@@ -17,6 +17,8 @@ class ChartRepositoryTests(unittest.TestCase):
             root = Path(temporary)
             chart = root / 'charts/netbox-node-inventory'
             shutil.copytree(CHART, chart)
+            metadata = chart / 'Chart.yaml'
+            metadata.write_text(metadata.read_text().replace('version: 0.2.1', 'version: 0.2.0'))
             def run(*args, success=True):
                 result = subprocess.run(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(result.returncode == 0, success, result.stderr.decode())

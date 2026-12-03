@@ -19,7 +19,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s charts/netbox-node-inv
 helm lint charts/netbox-node-inventory --set clusterId=example-cluster
 ```
 
-Build containers with `apps/node-hardware-inventory` as the build context. The chart's `registry.example.com` images and `https://netbox.example.com` endpoint are placeholders: supply your own image repositories and endpoint before installation. Empty mappings and dry-run defaults are deliberate.
+Build containers with `apps/node-hardware-inventory` as the build context. The chart defaults to versioned GHCR agent and companion images for Linux AMD64. Set your NetBox HTTPS endpoint before installation; `https://netbox.example.com` is an example. Empty mappings and dry-run defaults are deliberate.
 
 ## Extraction boundary
 
@@ -39,7 +39,7 @@ python3 apps/node-hardware-inventory/tests/integration/run.py
 python3 -m unittest discover -s scripts -p 'test_*.py' -q
 ```
 
-Deterministic tests exercise both hardware/lifecycle race orders, placement coexistence, bounded retries, ambiguous creation, interruption after native writes and full companion relist/restart recovery. Local integration passed against NetBox 4.6.5; the Django adapter excludes HTTPS/token transport and real parallel database locking. Both pinned Containerfiles also built locally for Linux amd64 and passed isolated `--help` smoke checks. Images have not been published; host collection and cluster admission remain separate verification.
+Deterministic tests exercise both hardware/lifecycle race orders, placement coexistence, bounded retries, ambiguous creation, interruption after native writes and full companion relist/restart recovery. Local integration passed against NetBox 4.6.5; the Django adapter excludes HTTPS/token transport and real parallel database locking. Both pinned Containerfiles also built locally for Linux amd64 and passed isolated `--help` smoke checks. GHCR image publication is gated on validation, integration and isolated image smoke checks; host collection and cluster admission remain separate verification.
 
 ## Helm repository
 
@@ -48,7 +48,7 @@ The default-branch workflow uses the locally verified Helm 4.3.2 to validate cha
 ```sh
 helm repo add inventory-bridge https://rezzell.github.io/netbox-inventory-bridge/
 helm repo update inventory-bridge
-helm pull inventory-bridge/netbox-node-inventory --version 0.2.0
+helm pull inventory-bridge/netbox-node-inventory --version 0.2.1
 ```
 
-Every packaged chart change requires a new `Chart.yaml` version. Publication rebuilds historical versions from the full first-parent Git history and rejects changed content under an existing version. Package archives are normalized for reproducible bytes. Preserve main's history when maintaining releases; rewriting it can remove historical packages. Pull requests run read-only validation; Pages deployment runs only on main pushes or manual dispatch on main, with deployment permissions confined to its publishing job. Chart packages contain deployment templates and defaults; container images must be supplied separately.
+Every packaged chart change requires a new `Chart.yaml` version. Publication rebuilds historical versions from the full first-parent Git history and rejects changed content under an existing version. Package archives are normalized for reproducible bytes. Preserve main's history when maintaining releases; rewriting it can remove historical packages. Pull requests run read-only validation; Pages deployment runs only on main pushes or manual dispatch on main, with deployment permissions confined to its publishing job. Chart packages contain deployment templates and defaults; the agent and companion images are published to `ghcr.io/rezzell/netbox-inventory-bridge-agent` and `ghcr.io/rezzell/netbox-inventory-bridge-companion`. Image tags follow `appVersion`; bump it for a runtime release. Existing image version tags are reused rather than rebuilt.
