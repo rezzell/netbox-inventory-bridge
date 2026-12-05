@@ -3,8 +3,10 @@
 An opt-in hardware agent and Kubernetes lifecycle companion for an existing HTTPS NetBox. Both use Python's standard library and default to dry-run. The companion also supports independently enabled placement reconciliation with optional placement catalogue creation (disabled by default).
 
 - [Runtime configuration, ownership and limitations](apps/node-hardware-inventory/README.md)
+- [Node onboarding and later chassis placement](docs/onboarding.md)
 - [Helm chart and deployment controls](charts/netbox-node-inventory/README.md)
 - [Optional administrator bootstrap](apps/node-hardware-inventory/activation/README.md)
+- [Proposed optional centralized writes design](docs/centralized-writes-design.md) (planning only; durability choice pending)
 
 The agent collects Linux hardware through bounded read-only host mounts and verifies an explicit node-to-Device mapping and serial before writes. The companion watches Nodes with get/list/watch permissions and validates durable cluster ownership and Node UID. Conditional updates require ETags; unrelated curated fields are preserved. Devices are never automatically created or deleted.
 

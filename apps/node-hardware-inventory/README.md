@@ -12,6 +12,8 @@ Neither runtime creates Devices, guesses a Device from a hostname, changes nativ
 
 ## Configuration and execution
 
+For registration, serial verification and installing already inventoried nodes into chassis bays, follow the [onboarding guide](../../docs/onboarding.md). Both pre-arranged inventory and administrative registration before final placement use explicit Device mappings; automatic Device creation is not implemented.
+
 Use `config.example.json` as a starting point. Each component gets its own JSON config, allowing either to be enabled alone. The chart mounts it at `/etc/inventory/config.json`.
 
 | Key | Default / meaning |
